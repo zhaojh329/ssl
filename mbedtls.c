@@ -241,7 +241,6 @@ int ssl_load_ca_cert_file(struct ssl_context *ctx, const char *file)
         return -1;
 
     mbedtls_ssl_conf_ca_chain(&ctx->conf, &ctx->ca_cert, NULL);
-    mbedtls_ssl_conf_authmode(&ctx->conf, MBEDTLS_SSL_VERIFY_OPTIONAL);
 
     return 0;
 }
