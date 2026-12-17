@@ -40,7 +40,17 @@ struct ssl_context {
 #endif
     bool server;
     int *ciphersuites;
+#if MBEDTLS_VERSION_NUMBER >= 0x03020000L
+    mbedtls_ssl_protocol_version max_tls_version;
+#else
+    int max_major_ver;
+    int max_minor_ver;
+#endif
 };
+
+#ifndef MBEDTLS_PRIVATE
+#define MBEDTLS_PRIVATE(member) member
+#endif
 
 struct mbedtls_ssl {
     int err;
@@ -197,6 +207,14 @@ struct ssl_context *ssl_context_new(bool server)
         mbedtls_ssl_conf_ciphersuites(conf, default_ciphersuites_client);
     }
 
+    /* Remember the default maximum version so that it can be restored */
+#if MBEDTLS_VERSION_NUMBER >= 0x03020000L
+    ctx->max_tls_version = conf->MBEDTLS_PRIVATE(max_tls_version);
+#else
+    ctx->max_major_ver = conf->MBEDTLS_PRIVATE(max_major_ver);
+    ctx->max_minor_ver = conf->MBEDTLS_PRIVATE(max_minor_ver);
+#endif
+
 #if defined(MBEDTLS_SSL_CACHE_C)
     mbedtls_ssl_conf_session_cache(conf, &ctx->cache,
                        mbedtls_ssl_cache_get,
@@ -349,13 +367,21 @@ int ssl_set_require_validation(struct ssl_context *ctx, bool require)
     if (!require)
         mode = MBEDTLS_SSL_VERIFY_NONE;
 
-    /* force TLS 1.2 when not requiring validation for now */
-    if (!require && !ctx->server) {
+    /*
+     * Force TLS 1.2 when not requiring validation for now, and restore the
+     * default maximum version when validation is required again.
+     */
+    if (!ctx->server) {
 #if MBEDTLS_VERSION_NUMBER >= 0x03020000L
-        mbedtls_ssl_conf_max_tls_version(&ctx->conf, MBEDTLS_SSL_VERSION_TLS1_2);
+        mbedtls_ssl_conf_max_tls_version(&ctx->conf,
+                require ? ctx->max_tls_version : MBEDTLS_SSL_VERSION_TLS1_2);
 #else
-        mbedtls_ssl_conf_max_version(&ctx->conf, MBEDTLS_SSL_MAJOR_VERSION_3,
-                                    MBEDTLS_SSL_MINOR_VERSION_3);
+        if (require)
+            mbedtls_ssl_conf_max_version(&ctx->conf, ctx->max_major_ver,
+                                        ctx->max_minor_ver);
+        else
+            mbedtls_ssl_conf_max_version(&ctx->conf, MBEDTLS_SSL_MAJOR_VERSION_3,
+                                        MBEDTLS_SSL_MINOR_VERSION_3);
 #endif
     }
 
