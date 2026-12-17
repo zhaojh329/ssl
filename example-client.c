@@ -163,7 +163,7 @@ int main(int argc, char **argv)
     }
 
     if (!inet_aton(argv[1], &addr.sin_addr)) {
-        fprintf(stderr, "invalid addr: %s\n", optarg);
+        fprintf(stderr, "invalid addr: %s\n", argv[1]);
         return -1;
     }
 
@@ -189,7 +189,7 @@ int main(int argc, char **argv)
 
     printf("Connection established\n");
 
-    ssl = connect_ssl(sock, argv[2]);
+    ssl = connect_ssl(sock, argv[1]);
     if (!ssl)
         return -1;
 
