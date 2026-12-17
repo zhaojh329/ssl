@@ -48,6 +48,8 @@ elseif(MBEDTLS_FOUND)
     set(USE_MBEDTLS ON)
 else()
     message(WARNING "No available SSL libraries found")
+    set(SSL_SUPPORT OFF PARENT_SCOPE)
+    return()
 endif()
 
 if(USE_OPENSSL OR USE_WOLFSSL OR USE_MBEDTLS)
