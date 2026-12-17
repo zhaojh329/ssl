@@ -254,8 +254,13 @@ int ssl_load_ca_cert_file(struct ssl_context *ctx, const char *file)
 {
     int ret;
 
+    /*
+     * A positive value is the number of certificates that Mbed TLS could
+     * not parse, for example ones using an algorithm it does not support.
+     * Use the others, as OpenSSL does.
+     */
     ret = mbedtls_x509_crt_parse_file(&ctx->ca_cert, file);
-    if (ret)
+    if (ret < 0)
         return -1;
 
     mbedtls_ssl_conf_ca_chain(&ctx->conf, &ctx->ca_cert, NULL);
