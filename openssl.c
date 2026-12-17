@@ -355,7 +355,7 @@ static void ssl_verify_cert(SSL *ssl, void (*on_verify_error)(int error, const c
 }
 
 #ifdef WOLFSSL_SSL_H
-static bool handle_wolfssl_asn_error(SSL *ssl, int r,
+static void report_wolfssl_asn_error(SSL *ssl, int r,
                 void (*on_verify_error)(int error, const char *str, void *arg), void *arg)
 {
     switch (r) {
@@ -401,10 +401,7 @@ static bool handle_wolfssl_asn_error(SSL *ssl, int r,
 #endif
         if (on_verify_error)
             on_verify_error(r, wc_GetErrorString(r), arg);
-        return true;
     }
-
-    return false;
 }
 #endif
 
@@ -441,8 +438,8 @@ static int ssl_handshake(struct ssl *ssl, bool server,
     ssl_need_retry(r);
 
 #ifdef WOLFSSL_SSL_H
-    if (handle_wolfssl_asn_error(ossl, r, on_verify_error, arg))
-        return SSL_OK;
+    /* Report certificate errors, but the handshake has failed all the same */
+    report_wolfssl_asn_error(ossl, r, on_verify_error, arg);
 #endif
 
     ssl->err = r;
