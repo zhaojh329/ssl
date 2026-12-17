@@ -488,6 +488,14 @@ int ssl_write(struct ssl *ssl, const void *buf, int len)
             continue;
 
         if (ret < 0) {
+            /*
+             * Report the data already written: the caller must retry with
+             * the rest, or Mbed TLS would count its pending record twice.
+             */
+            if (done > 0 && (ret == MBEDTLS_ERR_SSL_WANT_READ ||
+                             ret == MBEDTLS_ERR_SSL_WANT_WRITE))
+                return done;
+
             ssl_need_retry(ret);
             ssl->err = ret;
             return -1;
