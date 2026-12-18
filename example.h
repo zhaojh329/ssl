@@ -39,7 +39,6 @@ static void on_verify_error(int error, const char *str, void *arg)
 static int ssl_write_nonblock(struct ssl *ssl, int sock, void *data, int len)
 {
     char err_buf[128];
-    fd_set fds;
     int ret;
 
     while (true) {
@@ -60,7 +59,6 @@ static int ssl_write_nonblock(struct ssl *ssl, int sock, void *data, int len)
 static int ssl_read_nonblock(struct ssl *ssl, int sock, void *data, int len, bool *closed)
 {
     char err_buf[128];
-    fd_set fds;
     int ret;
 
     *closed = false;

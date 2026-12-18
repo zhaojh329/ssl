@@ -26,13 +26,9 @@ static struct ssl_context *ctx;
 
 static void chat(struct ssl *ssl, int sock)
 {
-    char err_buf[128];
     char buf[4096];
     fd_set rfds;
     int ret;
-
-    FD_SET(STDIN_FILENO, &rfds);
-    FD_SET(sock, &rfds);
 
     while (true) {
         FD_ZERO(&rfds);
