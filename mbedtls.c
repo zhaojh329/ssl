@@ -73,8 +73,21 @@ static int urandom(void *ctx, unsigned char *out, size_t len)
     if (fd < 0)
         return MBEDTLS_ERR_ENTROPY_SOURCE_FAILED;
 
-    if (read(fd, out, len) < 0)
-        ret = MBEDTLS_ERR_ENTROPY_SOURCE_FAILED;
+    /* read() may return less than requested, for example after a signal */
+    while (len > 0) {
+        ssize_t n = read(fd, out, len);
+
+        if (n < 0 && errno == EINTR)
+            continue;
+
+        if (n <= 0) {
+            ret = MBEDTLS_ERR_ENTROPY_SOURCE_FAILED;
+            break;
+        }
+
+        out += n;
+        len -= n;
+    }
 
     close(fd);
 
