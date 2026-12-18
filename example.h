@@ -36,24 +36,30 @@ static void on_verify_error(int error, const char *str, void *arg)
     fprintf(stderr, "WARNING: SSL certificate error(%d): %s\n", error, str);
 }
 
+/* ssl_write() may write only part of the data: write all of it */
 static int ssl_write_nonblock(struct ssl *ssl, int sock, void *data, int len)
 {
     char err_buf[128];
+    int done = 0;
     int ret;
 
-    while (true) {
-        ret = ssl_write(ssl, data, len);
+    while (done < len) {
+        ret = ssl_write(ssl, (char *)data + done, len - done);
         if (ret == SSL_ERROR) {
             fprintf(stderr, "ssl_write: %s\n", ssl_last_error_string(ssl, err_buf, sizeof(err_buf)));
             return -1;
         }
 
-        if (ret > 0)
-            return ret;
+        if (ret > 0) {
+            done += ret;
+            continue;
+        }
 
         if (ssl_select(sock, ret))
             return -1;
     }
+
+    return done;
 }
 
 static int ssl_read_nonblock(struct ssl *ssl, int sock, void *data, int len, bool *closed)
