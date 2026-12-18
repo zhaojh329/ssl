@@ -22,6 +22,7 @@
 
 #include "example.h"
 
+/* Frees the session and closes the socket when the chat ends */
 static void chat(struct ssl *ssl, int sock)
 {
     char buf[4096];
@@ -36,7 +37,7 @@ static void chat(struct ssl *ssl, int sock)
         ret = select(sock + 1, &rfds, NULL, NULL, NULL);
         if (ret < 0) {
             perror("select");
-            return;
+            break;
         }
 
         if (FD_ISSET(STDIN_FILENO, &rfds)) {
@@ -44,29 +45,27 @@ static void chat(struct ssl *ssl, int sock)
 
             ret = ssl_write_nonblock(ssl, sock, buf, n);
             if (ret < 0)
-                return;
+                break;
             printf("Send: %.*s\n", ret, buf);
 
         } else if (FD_ISSET(sock, &rfds)) {
             bool closed;
             ret = ssl_read_nonblock(ssl, sock, buf, sizeof(buf), &closed);
-            if (ret < 0) {
-                ssl_session_free(ssl);
-                close(sock);
-                return;
-            }
+            if (ret < 0)
+                break;
 
             if (closed) {
                 fprintf(stderr, "Connection closed by peer\n");
-                ssl_session_free(ssl);
-                close(sock);
-                return;
+                break;
             }
 
             if (ret > 0)
                 printf("Recv: %.*s\n", ret, buf);
         }
     }
+
+    ssl_session_free(ssl);
+    close(sock);
 }
 
 static void *connect_ssl(int sock, const char *host)
