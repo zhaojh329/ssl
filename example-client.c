@@ -22,71 +22,72 @@
 
 #include "example.h"
 
+/* Frees the session and closes the socket when the chat ends */
 static void chat(struct ssl *ssl, int sock)
 {
-    char err_buf[128];
+    bool stdin_open = true;
     char buf[4096];
     fd_set rfds;
     int ret;
 
-    FD_SET(STDIN_FILENO, &rfds);
-    FD_SET(sock, &rfds);
-
     while (true) {
         FD_ZERO(&rfds);
-        FD_SET(STDIN_FILENO, &rfds);
+        if (stdin_open)
+            FD_SET(STDIN_FILENO, &rfds);
         FD_SET(sock, &rfds);
 
         ret = select(sock + 1, &rfds, NULL, NULL, NULL);
         if (ret < 0) {
             perror("select");
-            return;
+            break;
         }
 
         if (FD_ISSET(STDIN_FILENO, &rfds)) {
             int n = read(STDIN_FILENO, buf, sizeof(buf));
 
+            if (n < 0) {
+                perror("read");
+                break;
+            }
+
+            /* At the end of the input, keep receiving until the peer closes */
+            if (n == 0) {
+                stdin_open = false;
+                continue;
+            }
+
             ret = ssl_write_nonblock(ssl, sock, buf, n);
             if (ret < 0)
-                return;
+                break;
             printf("Send: %.*s\n", ret, buf);
 
         } else if (FD_ISSET(sock, &rfds)) {
             bool closed;
             ret = ssl_read_nonblock(ssl, sock, buf, sizeof(buf), &closed);
-            if (ret < 0) {
-                ssl_session_free(ssl);
-                close(sock);
-                return;
-            }
+            if (ret < 0)
+                break;
 
             if (closed) {
                 fprintf(stderr, "Connection closed by peer\n");
-                ssl_session_free(ssl);
-                close(sock);
-                return;
+                break;
             }
 
             if (ret > 0)
                 printf("Recv: %.*s\n", ret, buf);
         }
     }
+
+    ssl_session_free(ssl);
+    close(sock);
 }
 
-static void *connect_ssl(int sock, const char *host)
+static struct ssl *connect_ssl(struct ssl_context *ctx, int sock, const char *host)
 {
-    struct ssl_context *ctx;
     char err_buf[128];
     struct ssl *ssl;
     int ret;
 
     printf("Starting SSL negotiation\n");
-
-    ctx = ssl_context_new(false);
-    if (!ctx) {
-        fprintf(stderr, "ssl_context_new fail\n");
-        return NULL;
-    }
 
     ssl = ssl_session_new(ctx, sock);
     if (!ssl) {
@@ -103,11 +104,14 @@ static void *connect_ssl(int sock, const char *host)
 
         if (ret == SSL_ERROR) {
             fprintf(stderr, "ssl_connect: %s\n", ssl_last_error_string(ssl, err_buf, sizeof(err_buf)));
+            ssl_session_free(ssl);
             return NULL;
         }
 
-        if (ssl_select(sock, ret))
+        if (ssl_select(sock, ret)) {
+            ssl_session_free(ssl);
             return NULL;
+        }
     }
 
     printf("SSL negotiation OK\n");
@@ -154,8 +158,9 @@ int main(int argc, char **argv)
     struct sockaddr_in addr = {
         .sin_family = AF_INET,
     };
-    int sock;
+    struct ssl_context *ctx;
     struct ssl *ssl;
+    int sock;
 
     if (argc < 3) {
         fprintf(stderr, "Usage: %s host port\n", argv[0]);
@@ -189,11 +194,22 @@ int main(int argc, char **argv)
 
     printf("Connection established\n");
 
-    ssl = connect_ssl(sock, argv[1]);
-    if (!ssl)
+    ctx = ssl_context_new(false);
+    if (!ctx) {
+        fprintf(stderr, "ssl_context_new fail\n");
+        close(sock);
         return -1;
+    }
+
+    ssl = connect_ssl(ctx, sock, argv[1]);
+    if (!ssl) {
+        ssl_context_free(ctx);
+        close(sock);
+        return -1;
+    }
 
     chat(ssl, sock);
+    ssl_context_free(ctx);
 
     return 0;
 }
