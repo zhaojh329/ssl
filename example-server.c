@@ -83,7 +83,7 @@ static void chat(struct ssl *ssl, int sock)
     close(sock);
 }
 
-static void *ssl_negotiation(int sock)
+static struct ssl *ssl_negotiation(int sock)
 {
     char err_buf[128];
     struct ssl *ssl;
@@ -103,12 +103,15 @@ static void *ssl_negotiation(int sock)
             break;
 
         if (ret == SSL_ERROR) {
-            fprintf(stderr, "ssl_connect: %s\n", ssl_last_error_string(ssl, err_buf, sizeof(err_buf)));
+            fprintf(stderr, "ssl_accept: %s\n", ssl_last_error_string(ssl, err_buf, sizeof(err_buf)));
+            ssl_session_free(ssl);
             return NULL;
         }
 
-        if (ssl_select(sock, ret))
+        if (ssl_select(sock, ret)) {
+            ssl_session_free(ssl);
             return NULL;
+        }
     }
 
     printf("SSL negotiation OK\n");
@@ -144,6 +147,10 @@ int main(int argc, char **argv)
     listen(sock, 128);
 
     ctx = ssl_context_new(true);
+    if (!ctx) {
+        fprintf(stderr, "ssl_context_new fail\n");
+        return -1;
+    }
 
     if (ssl_load_cert_file(ctx, "example.crt")) {
         fprintf(stderr, "ssl_load_cert_file fail\n");
@@ -169,9 +176,12 @@ int main(int argc, char **argv)
 
         printf("new tcp connection\n");
 
+        /* A failed handshake ends only this connection */
         ssl = ssl_negotiation(cli);
-        if (!ssl)
-            return -1;
+        if (!ssl) {
+            close(cli);
+            continue;
+        }
 
         chat(ssl, cli);
     }
