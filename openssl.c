@@ -106,10 +106,11 @@ static inline SSL *ssl_to_openssl(struct ssl *ssl)
 
 const char *ssl_last_error_string(struct ssl *ssl, char *buf, int len)
 {
-    const char *file, *data;
-    int line, flags;
+    const char *file = "", *data = "";
+    int line = 0, flags = 0;
 
     if (ssl->err == SSL_ERROR_SSL) {
+        unsigned long e;
         int used;
 
 #ifndef WOLFSSL_SSL_H
@@ -122,12 +123,13 @@ const char *ssl_last_error_string(struct ssl *ssl, char *buf, int len)
         }
 #endif
 
+        /* Keep ssl->err, so that the next call gives the same result */
 #if OPENSSL_VERSION_MAJOR < 3
-        ssl->err = ERR_peek_error_line_data(&file, &line, &data, &flags);
+        e = ERR_peek_error_line_data(&file, &line, &data, &flags);
 #else
-        ssl->err = ERR_peek_error_all(&file, &line, NULL, &data, &flags);
+        e = ERR_peek_error_all(&file, &line, NULL, &data, &flags);
 #endif
-        ERR_error_string_n(ssl->err, buf, len);
+        ERR_error_string_n(e, buf, len);
 
         used = strlen(buf);
 
