@@ -81,20 +81,13 @@ static void chat(struct ssl *ssl, int sock)
     close(sock);
 }
 
-static void *connect_ssl(int sock, const char *host)
+static struct ssl *connect_ssl(struct ssl_context *ctx, int sock, const char *host)
 {
-    struct ssl_context *ctx;
     char err_buf[128];
     struct ssl *ssl;
     int ret;
 
     printf("Starting SSL negotiation\n");
-
-    ctx = ssl_context_new(false);
-    if (!ctx) {
-        fprintf(stderr, "ssl_context_new fail\n");
-        return NULL;
-    }
 
     ssl = ssl_session_new(ctx, sock);
     if (!ssl) {
@@ -111,11 +104,14 @@ static void *connect_ssl(int sock, const char *host)
 
         if (ret == SSL_ERROR) {
             fprintf(stderr, "ssl_connect: %s\n", ssl_last_error_string(ssl, err_buf, sizeof(err_buf)));
+            ssl_session_free(ssl);
             return NULL;
         }
 
-        if (ssl_select(sock, ret))
+        if (ssl_select(sock, ret)) {
+            ssl_session_free(ssl);
             return NULL;
+        }
     }
 
     printf("SSL negotiation OK\n");
@@ -162,8 +158,9 @@ int main(int argc, char **argv)
     struct sockaddr_in addr = {
         .sin_family = AF_INET,
     };
-    int sock;
+    struct ssl_context *ctx;
     struct ssl *ssl;
+    int sock;
 
     if (argc < 3) {
         fprintf(stderr, "Usage: %s host port\n", argv[0]);
@@ -197,11 +194,22 @@ int main(int argc, char **argv)
 
     printf("Connection established\n");
 
-    ssl = connect_ssl(sock, argv[1]);
-    if (!ssl)
+    ctx = ssl_context_new(false);
+    if (!ctx) {
+        fprintf(stderr, "ssl_context_new fail\n");
+        close(sock);
         return -1;
+    }
+
+    ssl = connect_ssl(ctx, sock, argv[1]);
+    if (!ssl) {
+        ssl_context_free(ctx);
+        close(sock);
+        return -1;
+    }
 
     chat(ssl, sock);
+    ssl_context_free(ctx);
 
     return 0;
 }
