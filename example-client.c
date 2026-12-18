@@ -25,13 +25,15 @@
 /* Frees the session and closes the socket when the chat ends */
 static void chat(struct ssl *ssl, int sock)
 {
+    bool stdin_open = true;
     char buf[4096];
     fd_set rfds;
     int ret;
 
     while (true) {
         FD_ZERO(&rfds);
-        FD_SET(STDIN_FILENO, &rfds);
+        if (stdin_open)
+            FD_SET(STDIN_FILENO, &rfds);
         FD_SET(sock, &rfds);
 
         ret = select(sock + 1, &rfds, NULL, NULL, NULL);
@@ -42,6 +44,17 @@ static void chat(struct ssl *ssl, int sock)
 
         if (FD_ISSET(STDIN_FILENO, &rfds)) {
             int n = read(STDIN_FILENO, buf, sizeof(buf));
+
+            if (n < 0) {
+                perror("read");
+                break;
+            }
+
+            /* At the end of the input, keep receiving until the peer closes */
+            if (n == 0) {
+                stdin_open = false;
+                continue;
+            }
 
             ret = ssl_write_nonblock(ssl, sock, buf, n);
             if (ret < 0)
