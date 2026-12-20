@@ -107,14 +107,21 @@ static int urandom(void *ctx, unsigned char *out, size_t len)
     AES_GCM_CIPHERS(v),				\
     AES_CBC_CIPHERS(v)
 
+#ifdef MBEDTLS_SSL_PROTO_TLS1_3
+#define TLS13_CIPHERS					\
+    MBEDTLS_TLS1_3_CHACHA20_POLY1305_SHA256,		\
+    MBEDTLS_TLS1_3_AES_256_GCM_SHA384,			\
+    MBEDTLS_TLS1_3_AES_128_GCM_SHA256,			\
+    MBEDTLS_TLS1_3_AES_128_CCM_SHA256,			\
+    MBEDTLS_TLS1_3_AES_128_CCM_8_SHA256
+
+static const int tls13_ciphersuites[] = { TLS13_CIPHERS };
+#endif
+
 static const int default_ciphersuites_server[] =
 {
 #ifdef MBEDTLS_SSL_PROTO_TLS1_3
-    MBEDTLS_TLS1_3_CHACHA20_POLY1305_SHA256,
-    MBEDTLS_TLS1_3_AES_256_GCM_SHA384,
-    MBEDTLS_TLS1_3_AES_128_GCM_SHA256,
-    MBEDTLS_TLS1_3_AES_128_CCM_SHA256,
-    MBEDTLS_TLS1_3_AES_128_CCM_8_SHA256,
+    TLS13_CIPHERS,
 #endif
 
     MBEDTLS_TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
@@ -131,11 +138,7 @@ static const int default_ciphersuites_server[] =
 static const int default_ciphersuites_client[] =
 {
 #ifdef MBEDTLS_SSL_PROTO_TLS1_3
-    MBEDTLS_TLS1_3_CHACHA20_POLY1305_SHA256,
-    MBEDTLS_TLS1_3_AES_256_GCM_SHA384,
-    MBEDTLS_TLS1_3_AES_128_GCM_SHA256,
-    MBEDTLS_TLS1_3_AES_128_CCM_SHA256,
-    MBEDTLS_TLS1_3_AES_128_CCM_8_SHA256,
+    TLS13_CIPHERS,
 #endif
 
     MBEDTLS_TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
@@ -313,6 +316,48 @@ int ssl_load_key_file(struct ssl_context *ctx, const char *file)
     return 0;
 }
 
+#ifdef MBEDTLS_SSL_PROTO_TLS1_3
+static bool is_tls13_ciphersuite(int id)
+{
+    size_t i;
+
+    for (i = 0; i < sizeof(tls13_ciphersuites) / sizeof(tls13_ciphersuites[0]); i++) {
+        if (tls13_ciphersuites[i] == id)
+            return true;
+    }
+
+    return false;
+}
+
+/*
+ * Mbed TLS uses one list for all TLS versions. Keep the default TLS 1.3
+ * ciphersuites when the list has none, as OpenSSL configures them
+ * separately: without them, TLS 1.3 handshakes fail.
+ */
+static int *add_tls13_ciphersuites(int *ciphersuites, size_t len)
+{
+    size_t n = sizeof(tls13_ciphersuites) / sizeof(tls13_ciphersuites[0]);
+    size_t i;
+    int *tmp;
+
+    for (i = 0; i < len; i++) {
+        if (is_tls13_ciphersuite(ciphersuites[i]))
+            return ciphersuites;
+    }
+
+    tmp = realloc(ciphersuites, (len + n + 1) * sizeof(int));
+    if (tmp == NULL) {
+        free(ciphersuites);
+        return NULL;
+    }
+
+    memmove(tmp + n, tmp, (len + 1) * sizeof(int));
+    memcpy(tmp, tls13_ciphersuites, sizeof(tls13_ciphersuites));
+
+    return tmp;
+}
+#endif
+
 int ssl_set_ciphers(struct ssl_context *ctx, const char *ciphers)
 {
     int *ciphersuites = NULL, *tmp, id;
@@ -369,6 +414,12 @@ int ssl_set_ciphers(struct ssl_context *ctx, const char *ciphers)
 
     if (len == 0)
         return -1;
+
+#ifdef MBEDTLS_SSL_PROTO_TLS1_3
+    ciphersuites = add_tls13_ciphersuites(ciphersuites, len);
+    if (ciphersuites == NULL)
+        return -1;
+#endif
 
     mbedtls_ssl_conf_ciphersuites(&ctx->conf, ciphersuites);
     free(ctx->ciphersuites);
