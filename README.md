@@ -49,3 +49,19 @@ USE_OPENSSL:BOOL
 // Force select WolfSSL(CyaSSL)
 USE_WOLFSSL:BOOL
 ```
+
+# Tests
+`tests/CMakeLists.txt` builds the library as a subdirectory, as projects
+using it do, together with the examples and the tests. Select the backend
+with the variables above:
+```
+cmake -S tests -B build -DUSE_MBEDTLS=ON
+cmake --build build
+ctest --test-dir build --output-on-failure
+```
+
+`tests/loopback.c` runs a client and a server of the same backend over a
+non-blocking socket pair: handshakes, data in both directions, writes larger
+than a TLS record, peer verification and server names, and cipher lists.
+CI runs the tests with each backend on Ubuntu 24.04 and the Ubuntu
+development release, with AddressSanitizer and UndefinedBehaviorSanitizer.
