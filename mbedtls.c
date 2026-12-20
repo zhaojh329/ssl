@@ -202,7 +202,12 @@ struct ssl_context *ssl_context_new(bool server)
 
     ep = server ? MBEDTLS_SSL_IS_SERVER : MBEDTLS_SSL_IS_CLIENT;
 
-    mbedtls_ssl_config_defaults(conf, ep, MBEDTLS_SSL_TRANSPORT_STREAM, MBEDTLS_SSL_PRESET_DEFAULT);
+    if (mbedtls_ssl_config_defaults(conf, ep, MBEDTLS_SSL_TRANSPORT_STREAM,
+                                    MBEDTLS_SSL_PRESET_DEFAULT)) {
+        ssl_context_free(ctx);
+        return NULL;
+    }
+
 #if MBEDTLS_VERSION_MAJOR < 4
     mbedtls_ssl_conf_rng(conf, urandom, NULL);
 #endif
