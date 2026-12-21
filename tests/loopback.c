@@ -317,20 +317,40 @@ static void test_error_string(void)
     pair_free(&p);
 }
 
+/* TLS 1.2 ciphersuite names for ssl_set_ciphers() */
+#if defined(HAVE_MBEDTLS)
+#define TLS12_CIPHERS "TLS-ECDHE-RSA-WITH-AES-128-GCM-SHA256"
+#else
+#define TLS12_CIPHERS "ECDHE-RSA-AES128-GCM-SHA256"
+#endif
+
+/* The client's list must not change the TLS version that is negotiated */
+static void check_ciphers(const char *ciphers)
+{
+    struct pair p;
+
+    pair_init(&p);
+    CHECK(ssl_set_ciphers(p.cctx, ciphers) == 0, "cannot set %s", ciphers);
+    CHECK(pair_handshake(&p, NULL) == SSL_OK, "handshake with %s failed", ciphers);
+    CHECK(default_version && !strcmp(tls_version(p.client), default_version),
+          "%s: negotiated %s instead of %s", ciphers, tls_version(p.client), default_version);
+    pair_free(&p);
+}
+
 static void test_ciphers(void)
 {
-#if defined(HAVE_MBEDTLS)
-    const char *ciphers = "TLS1-3-AES-128-GCM-SHA256:TLS-ECDHE-RSA-WITH-AES-128-GCM-SHA256";
-#else
-    const char *ciphers = "ECDHE-RSA-AES128-GCM-SHA256";
-#endif
     struct pair p;
 
     pair_init(&p);
     CHECK(ssl_set_ciphers(p.cctx, "NO-SUCH-CIPHER") != 0, "invalid list accepted");
-    CHECK(ssl_set_ciphers(p.cctx, ciphers) == 0, "cannot set %s", ciphers);
-    CHECK(pair_handshake(&p, NULL) == SSL_OK, "handshake with %s failed", ciphers);
     pair_free(&p);
+
+#if defined(HAVE_MBEDTLS)
+    check_ciphers("TLS1-3-AES-128-GCM-SHA256:" TLS12_CIPHERS);
+#endif
+
+    /* With TLS 1.2 names only, TLS 1.3 keeps its ciphersuites */
+    check_ciphers(TLS12_CIPHERS);
 }
 
 static const struct {
