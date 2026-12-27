@@ -212,6 +212,22 @@ int ssl_load_ca_cert_file(struct ssl_context *ctx, const char *file)
     int ret;
 
     ret = SSL_CTX_load_verify_locations((void *)ctx, file, NULL);
+    if (ret < 1) {
+        /* Keep PEM bundle support, then try a single DER certificate. */
+        ERR_clear_error();
+#ifdef WOLFSSL_SSL_H
+#ifdef WOLFSSL_DER_LOAD
+        ret = wolfSSL_CTX_der_load_verify_locations((void *)ctx, file, SSL_FILETYPE_ASN1);
+#endif
+#else
+        X509_LOOKUP *lookup = X509_STORE_add_lookup(SSL_CTX_get_cert_store((void *)ctx),
+                                                   X509_LOOKUP_file());
+        if (!lookup)
+            return -1;
+
+        ret = X509_LOOKUP_load_file(lookup, file, SSL_FILETYPE_ASN1);
+#endif
+    }
     if (ret < 1)
         return -1;
 
