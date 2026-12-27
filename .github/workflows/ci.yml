@@ -38,6 +38,72 @@ jobs:
       - name: Test
         run: ctest --test-dir build --output-on-failure
 
+  # Ubuntu packages neither the current LTS releases of Mbed TLS nor the latest
+  # one, so build them from the release
+  mbedtls:
+    name: Mbed TLS ${{ matrix.version }} (${{ matrix.release }})
+    runs-on: ubuntu-latest
+    container: ubuntu:24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Maintained until March 2027
+          - release: LTS
+            version: 3.6.8
+            sha256: bc54b818e87f49c0b3281dd85d24adaede0e63b4e822e3fbd49c005a38b9595b
+          # Maintained until March 2029
+          - release: LTS
+            version: 4.1.2
+            sha256: 392215e5e4846df04e2f4c4516079303bd73edde837d8f3e68fb4d4d7ddf0126
+          - release: latest
+            version: 4.3.0
+            sha256: 1c87cba094cb40f097ebe0eba440a74939b71dab4e1d0d566bc90749ff381d18
+    steps:
+      # Without libmbedtls-dev, so that only the release built below is found
+      - name: Install dependencies
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            gcc libc6-dev cmake make pkg-config python3 curl ca-certificates bzip2
+
+      - uses: actions/checkout@v7
+
+      - name: Cache Mbed TLS
+        id: cache-mbedtls
+        uses: actions/cache@v4
+        with:
+          path: ~/mbedtls
+          key: mbedtls-${{ matrix.version }}-ubuntu-24.04
+
+      - name: Build Mbed TLS
+        if: steps.cache-mbedtls.outputs.cache-hit != 'true'
+        env:
+          version: ${{ matrix.version }}
+          sha256: ${{ matrix.sha256 }}
+        run: |
+          cd "$(mktemp -d)"
+          curl -fsSLO "https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-$version/mbedtls-$version.tar.bz2"
+          echo "$sha256  mbedtls-$version.tar.bz2" | sha256sum -c
+          tar -xjf "mbedtls-$version.tar.bz2"
+          cmake -S "mbedtls-$version" -B build -DCMAKE_INSTALL_PREFIX="$HOME/mbedtls" \
+            -DUSE_SHARED_MBEDTLS_LIBRARY=ON -DENABLE_TESTING=OFF -DENABLE_PROGRAMS=OFF -DGEN_FILES=OFF
+          cmake --build build -j"$(nproc)"
+          cmake --install build
+
+      - name: Configure
+        run: |
+          cmake -S tests -B build -DUSE_MBEDTLS=ON -DCMAKE_PREFIX_PATH="$HOME/mbedtls" \
+            -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Test
+        # The libraries are installed outside the default search path
+        run: LD_LIBRARY_PATH="$HOME/mbedtls/lib" ctest --test-dir build --output-on-failure
+
   # Without any SSL library, configuring must succeed with SSL_SUPPORT off
   no-library:
     runs-on: ubuntu-latest

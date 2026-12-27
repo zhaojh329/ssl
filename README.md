@@ -65,3 +65,5 @@ non-blocking socket pair: handshakes, data in both directions, writes larger
 than a TLS record, peer verification and server names, and cipher lists.
 CI runs the tests with each backend on Ubuntu 24.04 and the Ubuntu
 development release, with AddressSanitizer and UndefinedBehaviorSanitizer.
+It also runs them with the LTS releases of Mbed TLS (3.6 and 4.1) and the
+latest one, built from source.
